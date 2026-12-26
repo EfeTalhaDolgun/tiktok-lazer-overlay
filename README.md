@@ -1,14 +1,44 @@
-# TikTok Lazer İsim + Konfeti Overlay
+<h1 align="center">🌉 TikTok Lazer İsim + Konfeti Overlay</h1>
 
-[![tests](https://github.com/EfeTalhaDolgun/tiktok-lazer-overlay/actions/workflows/tests.yml/badge.svg)](https://github.com/EfeTalhaDolgun/tiktok-lazer-overlay/actions/workflows/tests.yml)
+<p align="center">TikTok LIVE yayınında hediye gönderenin adını gece köprüsünün üzerine lazerle yazan ve konfeti patlatan overlay.</p>
 
-TikTok LIVE yayınında hediye gönderenin adını gece manzaralı bir köprünün üzerine lazerle yazan ve konfeti patlatan OBS / TikTok LIVE Studio overlay'i. Yayın sırasında müzik ve ücretsiz yazı modu ayrı bir panelden yönetilir.
+<p align="center">
+  <a href="https://github.com/EfeTalhaDolgun/tiktok-lazer-overlay/actions/workflows/tests.yml"><img alt="tests" src="https://github.com/EfeTalhaDolgun/tiktok-lazer-overlay/actions/workflows/tests.yml/badge.svg"></a>
+  <a href="LICENSE"><img alt="Lisans: MIT" src="https://img.shields.io/badge/lisans-MIT-green"></a>
+</p>
+
+<p align="center">
+  <img alt="Node.js" src="https://img.shields.io/badge/Node.js-339933?style=for-the-badge&logo=nodedotjs&logoColor=white">
+  <img alt="Express" src="https://img.shields.io/badge/Express-000000?style=for-the-badge&logo=express&logoColor=white">
+  <img alt="WebSocket" src="https://img.shields.io/badge/WebSocket-010101?style=for-the-badge&logo=socketdotio&logoColor=white">
+  <img alt="HTML Canvas" src="https://img.shields.io/badge/HTML_Canvas-E34F26?style=for-the-badge&logo=html5&logoColor=white">
+</p>
+
+<p align="center"><a href="#kurulum">Kurulum</a> · <a href="#yayına-ekleme">Yayına ekleme</a> · <a href="#kontrol-paneli-yayın-sırasında">Kontrol paneli</a> · <a href="#ayarlar-configjson">Ayarlar</a></p>
+
+<p align="center"><img src="docs/overlay.png" alt="Overlay: köprünün üzerinde lazerle yazılmış isim" width="900"></p>
 
 > **English:** A Node.js overlay for TikTok LIVE. Gifts arrive over WebSocket and the sender's name is drawn as a laser animation with confetti on an HTML canvas. Includes a control panel with a music queue and a timed free mode.
 
-![Overlay ekran görüntüsü](docs/overlay.png)
+## Öne çıkanlar
 
-**Teknolojiler:** Node.js, Express, WebSocket (`ws`), HTML Canvas, [`tiktok-live-connector`](https://github.com/zerodytrash/TikTok-Live-Connector) (resmî olmayan TikTok LIVE kütüphanesi).
+- ✨ **Lazer yazı:** Hediye gönderenin adı köprü boyunca kayar; hediye büyüdükçe daha yavaş ve daha çok kez geçer.
+- 🎊 **Kademeli konfeti:** Coin miktarına göre 6 hazır kademe, hepsi `config.json`'dan değiştirilebilir.
+- 🎵 **Müzik listesi:** YouTube veya mp3 linkleri panelden eklenir, ses OBS üzerinden yayına gider.
+- ⏱️ **Ücretsiz yazı modu:** Belirlenen sürede en küçük hediye bile isim yazdırır, ekranda geri sayım görünür.
+- 📱 **Yatay ve dikey yayın:** 16:9 ve 9:16 desteği.
+
+## Nasıl çalışır
+
+```mermaid
+flowchart LR
+    A[TikTok LIVE] -->|hediye| B[Node.js sunucusu]
+    P[Kontrol paneli] <-->|WebSocket| B
+    B -->|WebSocket| C[Canvas overlay]
+    C --> D[OBS / LIVE Studio]
+```
+
+TikTok bağlantısı için resmî olmayan [`tiktok-live-connector`](https://github.com/zerodytrash/TikTok-Live-Connector) kütüphanesi kullanılır.
 
 ## Kurulum
 1. Node.js 20+ kur.
@@ -32,6 +62,9 @@ TikTok LIVE Studio veya OBS -> **Browser / Link kaynağı** ekle:
 
 ## Kontrol paneli (yayın sırasında)
 `http://localhost:3000/panel.html`
+
+<p align="center"><img src="docs/panel.png" alt="Kontrol paneli" width="560"></p>
+
 - **Müzik:** YouTube ya da doğrudan mp3 linki yapıştır -> Ekle. Çal/duraklat, önceki/sonraki,
   ses, sıralama (↑↓), silme (✕), listeyi temizleme. Liste geçicidir; sunucu kapanınca silinir.
   Müzik overlay sayfasından çalar, OBS'de Browser kaynağının sesi yayına gider
