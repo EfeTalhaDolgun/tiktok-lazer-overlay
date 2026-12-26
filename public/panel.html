@@ -1,0 +1,154 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kontrol Paneli</title>
+<style>
+  * { box-sizing: border-box; }
+  body { font: 15px "Segoe UI", Arial, sans-serif; background: #0e0f13; color: #eee; margin: 0; padding: 18px; }
+  .wrap { max-width: 640px; margin: 0 auto; display: grid; gap: 14px; }
+  .card { background: #181a21; border: 1px solid #262935; border-radius: 12px; padding: 14px 16px; }
+  h3 { margin: 0 0 8px; font-size: 16px; color: #8f8; }
+  .hint { color: #999; font-size: 13px; margin-bottom: 8px; }
+  input, button { font: inherit; padding: 8px 10px; margin: 3px 2px; border-radius: 8px; border: 1px solid #3a3e4c; background: #22252f; color: #eee; }
+  input[type=range] { padding: 0; vertical-align: middle; }
+  button { background: #22a06b; border: 0; cursor: pointer; min-width: 40px; }
+  button.gray { background: #3a3e4c; }
+  button.red { background: #c23a3a; }
+  button:disabled { opacity: .4; cursor: default; }
+  .row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+  .grow { flex: 1; min-width: 180px; }
+  #free { font: 700 26px monospace; color: #ff5; }
+  #now { font-weight: 600; margin: 6px 0; min-height: 1.3em; }
+  #err { color: #ff7b7b; font-size: 13px; min-height: 1em; }
+  ol { list-style: none; padding: 0; margin: 8px 0 0; max-height: 340px; overflow: auto; }
+  li { display: flex; align-items: center; gap: 6px; padding: 6px 8px; border-radius: 8px; }
+  li:nth-child(odd) { background: #1d2029; }
+  li.cur { background: #1f3b2e; outline: 1px solid #2f6b4f; }
+  li .t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  li .tag { font-size: 11px; color: #aaa; border: 1px solid #444; border-radius: 4px; padding: 0 4px; }
+  li button { min-width: 30px; padding: 4px 6px; margin: 0; }
+  #conn { font-size: 12px; color: #f77; }
+  #log { font-family: monospace; white-space: pre; color: #9c9; font-size: 12px; max-height: 90px; overflow: auto; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div id="conn"></div>
+
+  <div class="card">
+    <h3>Müzik</h3>
+    <div class="hint">YouTube ya da doğrudan mp3 linki yapıştır. Liste geçicidir, sunucu kapanınca silinir.</div>
+    <div class="row">
+      <input id="url" class="grow" placeholder="https://www.youtube.com/watch?v=...">
+      <button onclick="add()">Ekle</button>
+    </div>
+    <div id="now">—</div>
+    <div class="row">
+      <button class="gray" onclick="cmd('prev')" title="Önceki">⏮</button>
+      <button id="pp" onclick="togglePlay()">▶</button>
+      <button class="gray" onclick="cmd('next')" title="Sonraki">⏭</button>
+      <span style="margin-left:8px">🔊</span>
+      <input id="vol" type="range" min="0" max="100" value="60" oninput="volume(this.value)">
+      <span id="volv">60</span>
+      <label style="margin-left:8px"><input id="loop" type="checkbox" checked onchange="cmd('loop',{value:this.checked})"> Başa dön</label>
+      <button class="red" onclick="if(confirmClear())cmd('clear')" style="margin-left:auto">Temizle</button>
+    </div>
+    <div id="err"></div>
+    <ol id="list"></ol>
+  </div>
+
+  <div class="card">
+    <h3>Ücretsiz yazı modu</h3>
+    <div class="hint">Açıkken her hediye (en küçüğü bile) isim yazdırır, ekranda geri sayım görünür.</div>
+    <div class="row">
+      Süre <input id="min" type="number" value="60" min="1" style="width:80px"> dk
+      <button onclick="api('/free/start?minutes=' + (Number(min.value) || 60))">Başlat</button>
+      <button class="red" onclick="api('/free/stop')">Durdur</button>
+      <span id="free" style="margin-left:10px">Kapalı</span>
+    </div>
+  </div>
+
+  <div class="card">
+    <h3>Bağış testi</h3>
+    <div class="row">
+      <input id="name" value="Test Kullanıcı" placeholder="İsim" class="grow">
+      <input id="coins" type="number" value="100" style="width:90px"> coin
+      <button onclick="send()">Gönder</button>
+    </div>
+    <div class="row">Hızlı:
+      <button class="gray" onclick="send(5)">5</button><button class="gray" onclick="send(50)">50</button>
+      <button class="gray" onclick="send(150)">150</button><button class="gray" onclick="send(600)">600</button>
+      <button class="gray" onclick="send(1500)">1500</button><button class="gray" onclick="send(5000)">5000</button>
+    </div>
+    <div id="log"></div>
+  </div>
+</div>
+
+<script>
+{
+const $ = (id) => document.getElementById(id);
+let ws, state = { list: [], index: -1, playing: false };
+let freeLeft = 0, freeAt = 0;
+
+function connect() {
+  ws = new WebSocket(`ws://${location.host}/?role=panel`);
+  ws.onopen = () => $('conn').textContent = '';
+  ws.onclose = () => { $('conn').textContent = 'Sunucuya bağlı değil — npm start çalışıyor mu?'; setTimeout(connect, 2000); };
+  ws.onmessage = (e) => {
+    const m = JSON.parse(e.data);
+    if (m.type === 'musicState') { state = m; render(); }
+    else if (m.type === 'free') { freeLeft = m.remainingMs; freeAt = performance.now(); }
+  };
+}
+window.cmd = (c, extra = {}) => { if (ws && ws.readyState === 1) ws.send(JSON.stringify({ cmd: c, ...extra })); };
+window.add = () => { const u = $('url').value.trim(); if (!u) return; cmd('add', { url: u }); $('url').value = ''; $('url').focus(); };
+$('url').addEventListener('keydown', (e) => { if (e.key === 'Enter') add(); });
+window.togglePlay = () => cmd(state.playing ? 'pause' : 'resume');
+let volT;
+window.volume = (v) => { $('volv').textContent = v; clearTimeout(volT); volT = setTimeout(() => cmd('volume', { value: Number(v) }), 80); };
+window.confirmClear = () => state.list.length ? window.confirm('Liste temizlensin mi?') : false;
+
+function esc(s) { return String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]); }
+
+function render() {
+  const cur = state.list[state.index];
+  $('now').textContent = cur ? (state.playing ? '▶ ' : '⏸ ') + (cur.title || cur.url) : 'Çalan yok';
+  $('pp').textContent = state.playing ? '⏸' : '▶';
+  if (document.activeElement !== $('vol')) { $('vol').value = state.volume; $('volv').textContent = state.volume; }
+  $('loop').checked = state.loop;
+  $('err').textContent = state.error || '';
+  $('list').innerHTML = state.list.map((it, i) => `
+    <li class="${i === state.index ? 'cur' : ''}">
+      <span style="width:22px;color:#888">${i + 1}</span>
+      <span class="t" title="${esc(it.url)}">${esc(it.title || it.url)}</span>
+      <span class="tag">${it.type === 'youtube' ? 'YT' : 'mp3'}</span>
+      <button onclick="cmd('playId',{id:${it.id}})" title="Çal">▶</button>
+      <button class="gray" onclick="cmd('move',{id:${it.id},dir:-1})" ${i === 0 ? 'disabled' : ''}>↑</button>
+      <button class="gray" onclick="cmd('move',{id:${it.id},dir:1})" ${i === state.list.length - 1 ? 'disabled' : ''}>↓</button>
+      <button class="red" onclick="cmd('remove',{id:${it.id}})">✕</button>
+    </li>`).join('') || '<li style="color:#888">Liste boş</li>';
+}
+
+// ücretsiz mod geri sayımı
+setInterval(() => {
+  const ms = freeLeft - (performance.now() - freeAt);
+  if (ms <= 0) { $('free').textContent = 'Kapalı'; return; }
+  let s = Math.ceil(ms / 1000); const h = Math.floor(s / 3600); s -= h * 3600; const m = Math.floor(s / 60); s -= m * 60;
+  $('free').textContent = 'Açık ' + (h ? h + ':' : '') + String(m).padStart(2, '0') + ':' + String(s).padStart(2, '0');
+}, 250);
+
+const log = (o) => $('log').textContent = JSON.stringify(o) + '\n' + $('log').textContent;
+window.api = (url) => fetch(url).then(r => r.json()).then(log);
+window.send = (coins) => {
+  coins = coins ?? $('coins').value;
+  api(`/test?name=${encodeURIComponent($('name').value)}&coins=${coins}`);
+};
+
+connect();
+render();
+}
+</script>
+</body>
+</html>

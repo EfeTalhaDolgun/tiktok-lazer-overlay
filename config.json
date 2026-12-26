@@ -1,0 +1,83 @@
+{
+  "port": 3000,
+  "aspect": "16:9",
+  "tiers": [
+    {
+      "minCoins": 1,
+      "showName": false,
+      "confetti": 60
+    },
+    {
+      "minCoins": 20,
+      "showName": false,
+      "confetti": 150
+    },
+    {
+      "minCoins": 100,
+      "showName": true,
+      "durationMs": 7000,
+      "repeat": 1,
+      "confetti": 220
+    },
+    {
+      "minCoins": 500,
+      "showName": true,
+      "durationMs": 8000,
+      "repeat": 2,
+      "confetti": 320
+    },
+    {
+      "minCoins": 1000,
+      "showName": true,
+      "durationMs": 9000,
+      "repeat": 3,
+      "confetti": 420
+    },
+    {
+      "minCoins": 5000,
+      "showName": true,
+      "durationMs": 10000,
+      "repeat": 5,
+      "confetti": 600
+    }
+  ],
+  "laser": {
+    "color": "#39ff5a",
+    "fontSize": 64,
+    "useNickname": true,
+    "uppercase": true,
+    "prefix": "♡ ",
+    "suffix": " ♡",
+    "pathStart": {
+      "x": 0.0,
+      "y": 0.335
+    },
+    "pathEnd": {
+      "x": 1.0,
+      "y": 0.435
+    },
+    "source": {
+      "x": 0.55,
+      "y": 0.97
+    },
+    "beamCount": 14
+  },
+  "background": "bg.mp4",
+  "trackOffsetY": 0.015,
+  "freeText": "Yazı Yazdırmak\n{kalan} Boyunca\nÜcretsizdir",
+  "imageWaterTop": 0,
+  "bgLaser": {
+    "pathStart": {
+      "x": 0.0,
+      "y": 0.365
+    },
+    "pathEnd": {
+      "x": 1.0,
+      "y": 0.455
+    },
+    "source": {
+      "x": 0.5,
+      "y": 0.97
+    }
+  }
+}

@@ -1,0 +1,12 @@
+node_modules/
+
+# Kişisel bilgiler
+config.local.json
+.env
+.env.*
+
+# Kendi arka plan dosyan (repoya eklenmez)
+public/bg.*
+public/bg-track.js
+
+*.log

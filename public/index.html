@@ -1,0 +1,698 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="UTF-8">
+<title>Lazer Overlay</title>
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #000; }
+  /* sahne ayardaki orana (aspect) göre pencereye sığacak şekilde ortalanır */
+  :root { --ar: 1.7778; }
+  #stage { position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); overflow: hidden;
+    width: min(100vw, calc(100vh * var(--ar))); height: min(100vh, calc(100vw / var(--ar))); container-type: size; }
+  #bgv, #bgi { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; display: none; }
+  #fx { position: absolute; inset: 0; width: 100%; height: 100%; }
+  #info {
+    position: absolute; top: 6%; right: 7%; display: none; text-align: left;
+    color: #fff; font: 800 6.4cqmin/1.15 "Segoe UI", Arial, sans-serif;
+    text-shadow: 0 2px 8px rgba(0,0,0,.8); white-space: pre-line;
+  }
+  /* yatay ekranda ücretsiz yazısı sağ altta, suyun üstünde */
+  html.wide #info { top: auto; bottom: 8%; right: 4%; }
+  #status { position: fixed; left: 8px; top: 8px; color: #f55; font: 12px monospace; }
+
+  #panel { position: fixed; left: 10px; bottom: 10px; z-index: 9; display: none; background: rgba(0,0,0,.8); color: #eee;
+    font: 14px "Segoe UI", Arial, sans-serif; padding: 10px 12px; border-radius: 10px; max-width: 94vw; }
+  #panel.show { display: block; }
+  #panel.hide { display: none; }
+  #panel b { color: #8f8; }
+  #panel input, #panel button { font: inherit; padding: 5px 8px; margin: 3px 2px; border-radius: 6px; border: 1px solid #555; background: #222; color: #eee; }
+  #panel button { background: #2a7; border: 0; cursor: pointer; }
+  #panel button.red { background: #b33; }
+  #panel hr { border: 0; border-top: 1px solid #444; margin: 6px 0; }
+  #log { margin-top: 4px; color: #9f9; font-family: monospace; font-size: 12px; }
+</style>
+</head>
+<body>
+<div id="stage">
+  <img id="bgi" alt="">
+  <video id="bgv" autoplay muted loop playsinline></video>
+  <canvas id="fx"></canvas>
+  <div id="info"></div>
+</div>
+<div id="status"></div>
+<div id="ytbox" style="position:fixed;left:-500px;top:0;width:240px;height:240px;opacity:0;pointer-events:none"><div id="ytplayer"></div></div>
+
+<!-- Test paneli: sadece dosya çift tıklanıp açılınca görünür, yayında (sunucu modunda) görünmez -->
+<div id="panel">
+  <b>Bağış testi</b><br>
+  <input id="name" value="Test Kullanıcı" placeholder="İsim" style="width:150px">
+  <input id="coins" type="number" value="100" style="width:70px"> coin
+  <button id="send">Gönder</button><br>
+  Hızlı: <button data-c="5">5</button><button data-c="50">50</button><button data-c="150">150</button><button data-c="600">600</button><button data-c="1500">1500</button><button data-c="5000">5000</button>
+  <hr>
+  <b>Ücretsiz yazı modu</b><br>
+  Süre: <input id="freeMin" type="number" value="60" min="1" style="width:60px"> dk
+  <button id="freeStart">Başlat</button><button id="freeStop" class="red">Durdur</button>
+  <span id="freeState"></span>
+  <hr>
+  <b>Müzik (test)</b> <input id="mfiles" type="file" accept="audio/*" multiple>
+  <button id="mPlay">⏯</button><button id="mNext">⏭</button>
+  Ses <input id="mVol" type="range" min="0" max="100" value="60" style="width:90px;vertical-align:middle">
+  <div id="mNow" style="color:#ccc;font-size:12px"></div>
+  <hr>
+  Kendi arka planın: <input id="bgfile" type="file" accept="image/*,video/*">
+  <div id="log">H tuşu: paneli gizle/göster</div>
+</div>
+
+<script src="bg-track.js"></script>
+<script>
+// ===================== VARSAYILAN AYARLAR =====================
+// Sunucu ile çalışırken config.json bu ayarların üstüne yazılır.
+let CFG = {
+  // Ekran oranı: "16:9" yatay (1920x1080) ya da "9:16" dikey (1080x1920)
+  aspect: "16:9",
+  tiers: [
+    { minCoins: 1,    showName: false, confetti: 60 },
+    { minCoins: 20,   showName: false, confetti: 150 },
+    { minCoins: 100,  showName: true, durationMs: 7000,  repeat: 1, confetti: 220 },
+    { minCoins: 500,  showName: true, durationMs: 8000,  repeat: 2, confetti: 320 },
+    { minCoins: 1000, showName: true, durationMs: 9000,  repeat: 3, confetti: 420 },
+    { minCoins: 5000, showName: true, durationMs: 10000, repeat: 5, confetti: 600 }
+  ],
+  laser: {
+    color: "#39ff5a", fontSize: 64, uppercase: true, prefix: "♡ ", suffix: " ♡",
+    pathStart: { x: 0.0, y: 0.335 }, pathEnd: { x: 1.0, y: 0.435 },
+    source: { x: 0.55, y: 0.97 }, beamCount: 14
+  },
+  // {kalan} geri sayımla değişir
+  freeText: "Yazı Yazdırmak\n{kalan} Boyunca\nÜcretsizdir",
+  // Arka plan dosyası (bu html ile aynı klasörde): .mp4/.webm video ya da .jpg/.png fotoğraf.
+  // Bulunamazsa kodla çizilmiş köprü sahnesi kullanılır.
+  background: "bg.mp4",
+  // Kamera takibinde yazının dikey ince ayarı (ekran yüksekliğinin oranı, + aşağı)
+  trackOffsetY: 0.015,
+  // Arka plan yüklenince lazer bu konumları kullanır. bg-track.js varsa yazı köprüyü kare kare takip eder.
+  bgLaser: { pathStart: { x: 0.0, y: 0.365 }, pathEnd: { x: 1.0, y: 0.455 }, source: { x: 0.5, y: 0.97 } },
+  // Fotoğraf arka planında suyun başladığı yükseklik (parıltı efekti, 0 = kapalı; videoda kullanılmaz)
+  imageWaterTop: 0
+};
+let SCENE_LASER = null; // çizilmiş sahne için lazer konumları (başlangıçta kaydedilir)
+
+const cv = document.getElementById('fx');
+const ctx = cv.getContext('2d');
+let W = 0, H = 0;
+let useScene = true;
+
+// ===================== BOĞAZ KÖPRÜSÜ SAHNESİ =====================
+let scene = null, ripples = [];
+
+function rng(seed) { return () => (seed = (seed * 16807) % 2147483647) / 2147483647; }
+
+function buildScene() {
+  const c = document.createElement('canvas');
+  c.width = W; c.height = H;
+  const g = c.getContext('2d');
+  const R = rng(12345);
+  const horizon = 0.545 * H;
+  const deckY = x => (0.315 + 0.10 * (x / W)) * H;
+
+  // gökyüzü
+  let gr = g.createLinearGradient(0, 0, 0, horizon);
+  gr.addColorStop(0, '#03050b'); gr.addColorStop(0.6, '#0c1020'); gr.addColorStop(1, '#2a2233');
+  g.fillStyle = gr; g.fillRect(0, 0, W, horizon);
+  // yıldızlar
+  for (let i = 0; i < 90; i++) {
+    g.fillStyle = `rgba(255,255,255,${0.1 + R() * 0.35})`;
+    g.fillRect(R() * W, R() * horizon * 0.6, 1, 1);
+  }
+
+  // karşı kıyı tepeleri
+  g.fillStyle = '#06070b';
+  g.beginPath(); g.moveTo(0, horizon);
+  for (let x = 0; x <= W; x += W / 40) g.lineTo(x, horizon - H * (0.018 + 0.022 * Math.abs(Math.sin(x / W * 5.3 + 1)) + R() * 0.004));
+  g.lineTo(W, horizon); g.closePath(); g.fill();
+
+  // camiler (altın ışıklı)
+  const mosque = (cx, s) => {
+    const base = horizon - H * 0.03;
+    g.save(); g.fillStyle = '#e9b44c'; g.shadowColor = '#ffcc66'; g.shadowBlur = 14 * s;
+    g.beginPath(); g.ellipse(cx, base, 26 * s, 20 * s, 0, Math.PI, 0); g.fill();
+    g.fillRect(cx - 34 * s, base, 68 * s, 12 * s);
+    for (const dx of [-1, 1]) { g.beginPath(); g.ellipse(cx + dx * 30 * s, base + 2 * s, 12 * s, 9 * s, 0, Math.PI, 0); g.fill(); }
+    for (const dx of [-52, -42, 42, 52]) {
+      g.fillRect(cx + dx * s - 2 * s, base - 46 * s, 4 * s, 58 * s);
+      g.beginPath(); g.moveTo(cx + dx * s - 2.5 * s, base - 46 * s); g.lineTo(cx + dx * s, base - 58 * s); g.lineTo(cx + dx * s + 2.5 * s, base - 46 * s); g.fill();
+    }
+    g.restore();
+  };
+  const ms = Math.min(W, H * 0.6) / 540;
+  mosque(W * 0.47, 0.75 * ms);
+  mosque(W * 0.72, 0.55 * ms);
+
+  // şehir ışıkları
+  for (let i = 0; i < 900; i++) {
+    const x = R() * W;
+    const y = horizon - R() * H * 0.04;
+    const col = ['255,214,130', '255,244,200', '255,176,96', '220,235,255'][(R() * 4) | 0];
+    g.fillStyle = `rgba(${col},${0.35 + R() * 0.6})`;
+    const s = 0.6 + R() * 1.4;
+    g.fillRect(x, y, s, s);
+  }
+  // sahil şeridi
+  g.save(); g.shadowColor = '#ffd890'; g.shadowBlur = 6;
+  for (let x = 0; x < W; x += 3 + R() * 5) { g.fillStyle = `rgba(255,225,160,${0.4 + R() * 0.5})`; g.fillRect(x, horizon - 2, 1.6, 1.6); }
+  g.restore();
+
+  // su zemini
+  gr = g.createLinearGradient(0, horizon, 0, H);
+  gr.addColorStop(0, '#11131c'); gr.addColorStop(1, '#030406');
+  g.fillStyle = gr; g.fillRect(0, horizon, W, H - horizon);
+
+  // ---- köprü ----
+  const A = { x: 0.20 * W, top: 0.05 * H, bot: horizon + 0.01 * H, leg: 0.014 * W, sep: 0.06 * W };
+  const B = { x: 0.86 * W, top: 0.235 * H, bot: horizon, leg: 0.008 * W, sep: 0.034 * W };
+
+  // ana kablolar
+  const cable = (sag) => {
+    g.beginPath();
+    g.moveTo(-0.02 * W, deckY(0) + 0.01 * H);
+    g.quadraticCurveTo(A.x * 0.55, A.top + (deckY(A.x) - A.top) * 0.55, A.x, A.top + sag);
+    g.quadraticCurveTo((A.x + B.x) / 2, deckY((A.x + B.x) / 2) + 0.02 * H, B.x, B.top + sag * 0.6);
+    g.quadraticCurveTo(B.x + (W - B.x) * 0.6, B.top + (deckY(W) - B.top) * 0.5, W * 1.02, deckY(W));
+    g.stroke();
+  };
+  g.strokeStyle = 'rgba(210,214,235,0.55)'; g.lineWidth = 1.6;
+  cable(0); cable(H * 0.004);
+
+  // askı halatları + ışıkları (kablo eğrisini örnekleyerek)
+  const cablePts = [];
+  const q = (p0, p1, p2, t) => (1 - t) * (1 - t) * p0 + 2 * (1 - t) * t * p1 + t * t * p2;
+  const mid = { x: (A.x + B.x) / 2, y: deckY((A.x + B.x) / 2) + 0.02 * H };
+  for (let t = 0.04; t < 0.98; t += 0.022) cablePts.push([q(A.x, mid.x, B.x, t), q(A.top, mid.y, B.top, t)]);
+  const lp = { x: A.x * 0.55, y: A.top + (deckY(A.x) - A.top) * 0.55 };
+  for (let t = 0.15; t < 0.97; t += 0.07) cablePts.push([q(-0.02 * W, lp.x, A.x, t), q(deckY(0) + 0.01 * H, lp.y, A.top, t)]);
+  const rp = { x: B.x + (W - B.x) * 0.6, y: B.top + (deckY(W) - B.top) * 0.5 };
+  for (let t = 0.05; t < 0.9; t += 0.09) cablePts.push([q(B.x, rp.x, W * 1.02, t), q(B.top, rp.y, deckY(W), t)]);
+  g.strokeStyle = 'rgba(200,205,230,0.22)'; g.lineWidth = 0.8;
+  for (const [x, y] of cablePts) { if (deckY(x) - y > 4) { g.beginPath(); g.moveTo(x, y); g.lineTo(x, deckY(x)); g.stroke(); } }
+  g.save(); g.shadowColor = '#fff'; g.shadowBlur = 6;
+  for (const [x, y] of cablePts) {
+    if (deckY(x) - y < 6) continue;
+    g.fillStyle = 'rgba(255,255,255,0.75)';
+    for (let k = 0.25; k < 1; k += 0.25) { const yy = y + (deckY(x) - y) * k; g.fillRect(x - 0.6, yy, 1.2, 1.2); }
+  }
+  g.restore();
+
+  // tabliye
+  g.fillStyle = '#1b1c24';
+  g.beginPath(); g.moveTo(-5, deckY(0) - 1); g.lineTo(W + 5, deckY(W) - 1); g.lineTo(W + 5, deckY(W) + 0.009 * H); g.lineTo(-5, deckY(0) + 0.011 * H); g.fill();
+  g.fillStyle = 'rgba(255,255,255,0.18)';
+  g.beginPath(); g.moveTo(-5, deckY(0) + 0.011 * H); g.lineTo(W + 5, deckY(W) + 0.009 * H); g.lineTo(W + 5, deckY(W) + 0.010 * H); g.lineTo(-5, deckY(0) + 0.013 * H); g.fill();
+  // sokak lambaları
+  g.save(); g.shadowColor = '#fff6d8'; g.shadowBlur = 10;
+  for (let x = 6; x < W; x += Math.max(14, W / 34)) {
+    const y = deckY(x);
+    const h = 0.018 * H * (1.15 - 0.5 * x / W);
+    g.strokeStyle = 'rgba(180,180,190,0.6)'; g.lineWidth = 1; g.beginPath(); g.moveTo(x, y); g.lineTo(x, y - h); g.stroke();
+    g.fillStyle = '#fffbe8'; g.beginPath(); g.arc(x, y - h, 2.2 * (1.2 - 0.5 * x / W), 0, Math.PI * 2); g.fill();
+  }
+  g.restore();
+
+  // kuleler (kırmızı)
+  const tower = (T) => {
+    g.save(); g.fillStyle = '#ff1f33'; g.shadowColor = '#ff0028'; g.shadowBlur = 30;
+    for (const dx of [-T.sep / 2, T.sep / 2]) g.fillRect(T.x + dx - T.leg / 2, T.top, T.leg, T.bot - T.top);
+    const beams = [0, 0.22, 0.48, 0.75];
+    for (const b of beams) g.fillRect(T.x - T.sep / 2, T.top + (T.bot - T.top) * b, T.sep, T.leg * 0.9);
+    g.shadowBlur = 60; g.globalAlpha = 0.35;
+    for (const dx of [-T.sep / 2, T.sep / 2]) g.fillRect(T.x + dx - T.leg / 2, T.top, T.leg, T.bot - T.top);
+    g.restore();
+  };
+  tower(A); tower(B);
+
+  // suya düşen yumuşak yansımalar
+  const refl = (x, w, col, a, depth) => {
+    const gg = g.createLinearGradient(0, horizon, 0, horizon + depth);
+    gg.addColorStop(0, `rgba(${col},${a})`); gg.addColorStop(1, `rgba(${col},0)`);
+    g.save(); g.filter = `blur(${Math.max(4, w * 0.4)}px)`; g.fillStyle = gg;
+    g.fillRect(x - w / 2, horizon, w, depth); g.restore();
+  };
+  refl(A.x, A.sep * 1.4, '255,30,50', 0.35, H * 0.42);
+  refl(B.x, B.sep * 1.4, '255,30,50', 0.25, H * 0.25);
+  refl(W * 0.47, W * 0.10, '255,200,110', 0.18, H * 0.2);
+  refl(W * 0.72, W * 0.07, '255,200,110', 0.14, H * 0.15);
+
+  scene = c;
+
+  // ---- su yansımaları (her karede animasyonlu) ----
+  ripples = [];
+  const R2 = rng(777);
+  for (let i = 0; i < 700; i++) {
+    const d = Math.pow(R2(), 1.5);                 // 0 = ufuk, 1 = ön
+    const y = horizon + 4 + d * (H - horizon);
+    let x = R2() * W, col, a;
+    const r = R2();
+    if (r < 0.22) { x = A.x + (R2() - 0.5) * A.sep * 1.6; col = '255,40,60'; a = 0.9; }
+    else if (r < 0.30) { x = B.x + (R2() - 0.5) * B.sep * 1.8; col = '255,40,60'; a = 0.8; }
+    else if (r < 0.40) { x = W * (0.47 + (R2() - 0.5) * 0.12); col = '255,205,120'; a = 0.7; }
+    else { col = R2() < 0.5 ? '235,238,255' : '200,205,225'; a = 0.25 + R2() * 0.35; }
+    ripples.push({ x, y, len: (6 + R2() * 22) * (0.4 + d * 1.6), th: 0.8 + d * 2.2, col, a, ph: R2() * 6.28, sp: 0.8 + R2() * 1.6 });
+  }
+}
+
+// fotoğraf arka planında suya hafif parıltı
+let imgRipples = [];
+function buildImageRipples() {
+  imgRipples = [];
+  if (!CFG.imageWaterTop) return;
+  const R = rng(99), top = CFG.imageWaterTop * H;
+  for (let i = 0; i < 260; i++) {
+    const d = Math.pow(R(), 1.4);
+    imgRipples.push({ x: R() * W, y: top + 6 + d * (H - top), len: (8 + R() * 20) * (0.4 + d * 1.6), th: 0.8 + d * 2,
+      col: R() < 0.25 ? '255,205,130' : '235,238,255', a: 0.18 + R() * 0.3, ph: R() * 6.28, sp: 0.8 + R() * 1.6 });
+  }
+}
+
+function drawWater(t, list) {
+  for (const r of list) {
+    const k = 0.5 + 0.5 * Math.sin(t * r.sp + r.ph);
+    ctx.fillStyle = `rgba(${r.col},${r.a * k})`;
+    const dx = Math.sin(t * 0.7 + r.ph) * 4;
+    ctx.fillRect(r.x + dx - r.len / 2, r.y, r.len * (0.6 + 0.4 * k), r.th);
+  }
+}
+
+function resize() {
+  const DPR = window.devicePixelRatio || 1;
+  const r = document.getElementById('stage').getBoundingClientRect();
+  W = Math.round(r.width); H = Math.round(r.height);
+  cv.width = W * DPR; cv.height = H * DPR;
+  ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+  buildScene();
+  if (!useScene) buildImageRipples();
+}
+addEventListener('resize', resize);
+
+// ===================== LAZER YAZI =====================
+const nameQueue = [];
+let laser = null;
+
+function makeTextSprite(text, color, size) {
+  const c = document.createElement('canvas');
+  const g = c.getContext('2d');
+  const font = `900 ${size}px "Arial Black", "Segoe UI", Arial, sans-serif`;
+  g.font = font;
+  g.letterSpacing = (size * 0.12) + 'px';
+  const tw = Math.ceil(g.measureText(text).width);
+  const pad = size;
+  c.width = tw + pad * 2; c.height = size * 2.2;
+  g.font = font;
+  g.textBaseline = 'middle';
+  g.letterSpacing = (size * 0.12) + 'px'; // canvas boyutu değişince sıfırlanır
+  g.shadowColor = color; g.shadowBlur = size * 0.5;
+  g.fillStyle = color;
+  g.fillText(text, pad, c.height / 2);
+  g.shadowBlur = size * 0.15;
+  g.fillText(text, pad, c.height / 2);
+  g.shadowBlur = 0;
+  g.globalAlpha = 0.55; g.fillStyle = '#eaffea';
+  g.fillText(text, pad, c.height / 2);
+  g.globalAlpha = 1;
+  g.globalCompositeOperation = 'destination-out';
+  g.fillStyle = 'rgba(0,0,0,0.45)';
+  for (let y = 0; y < c.height; y += 4) g.fillRect(0, y, c.width, 1.5);
+  return { canvas: c, w: c.width, h: c.height, textW: tw };
+}
+
+function startLaser(ev) {
+  const L = CFG.laser;
+  let t = ev.name;
+  if (L.uppercase) t = t.toLocaleUpperCase('tr-TR');
+  t = (L.prefix || '') + t + (L.suffix || '');
+  const size = L.fontSize * (Math.min(W, H) / 1080);
+  const repeat = Math.max(1, ev.repeat);
+  laser = { sprite: makeTextSprite(t, L.color, Math.max(18, size)), start: performance.now(),
+            dur: ev.durationMs * repeat, repeat };
+  burst(true, ev.confetti);
+}
+
+function drawLaser(now) {
+  if (!laser) { if (nameQueue.length) startLaser(nameQueue.shift()); return; }
+  const L = CFG.laser;
+  const total = (now - laser.start) / laser.dur;
+  if (total >= 1) { laser = null; return; }
+  const pass = Math.floor(total * laser.repeat);
+  const p = total * laser.repeat - pass;
+  if (pass > 0 && p < 0.02 && laser.lastPass !== pass) { laser.lastPass = pass; burst(false, 60); }
+
+  const [ax, ay, bx, by] = laserPath();
+  const ang = Math.atan2(by - ay, bx - ax);
+  const len = Math.hypot(bx - ax, by - ay);
+  const sp = laser.sprite;
+  const off = -(len + sp.textW) / 2 + p * (len + sp.textW);
+  const cx = (ax + bx) / 2 + Math.cos(ang) * off;
+  const cy = (ay + by) / 2 + Math.sin(ang) * off;
+  const fade = Math.min(1, p / 0.06, (1 - p) / 0.06);
+  const flicker = 0.82 + Math.random() * 0.18;
+
+  const sx = L.source.x * W, sy = L.source.y * H;
+  ctx.save();
+  ctx.globalCompositeOperation = 'lighter';
+  for (let i = 0; i < L.beamCount; i++) {
+    const u = (Math.random() - 0.5) * sp.textW;
+    const v = (Math.random() - 0.5) * sp.h * 0.45;
+    const tx = cx + Math.cos(ang) * u - Math.sin(ang) * v;
+    const ty = cy + Math.sin(ang) * u + Math.cos(ang) * v;
+    const gr = ctx.createLinearGradient(sx, sy, tx, ty);
+    gr.addColorStop(0, hexA(L.color, 0.55 * fade));
+    gr.addColorStop(1, hexA(L.color, 0.12 * fade));
+    ctx.strokeStyle = gr;
+    ctx.lineWidth = 0.6 + Math.random() * 1.4;
+    ctx.beginPath(); ctx.moveTo(sx, sy); ctx.lineTo(tx, ty); ctx.stroke();
+  }
+  const rg = ctx.createRadialGradient(sx, sy, 0, sx, sy, 22);
+  rg.addColorStop(0, hexA('#ffffff', 0.9 * fade));
+  rg.addColorStop(0.3, hexA(L.color, 0.7 * fade));
+  rg.addColorStop(1, hexA(L.color, 0));
+  ctx.fillStyle = rg; ctx.beginPath(); ctx.arc(sx, sy, 22, 0, Math.PI * 2); ctx.fill();
+
+  ctx.globalAlpha = fade * flicker;
+  ctx.translate(cx + (Math.random() - 0.5) * 1.2, cy + (Math.random() - 0.5) * 1.2);
+  ctx.rotate(ang);
+  ctx.drawImage(sp.canvas, -sp.w / 2, -sp.h / 2);
+  ctx.restore();
+}
+
+// Lazer yolu: video arka planda kamera takibi varsa o anki karedeki köprü çizgisi, yoksa sabit ayar
+let bgTrackOn = false;
+function laserPath() {
+  const L = CFG.laser;
+  if (bgTrackOn && window.BG_TRACK) {
+    const T = window.BG_TRACK, v = document.getElementById('bgv');
+    const t = window.__bgTime != null ? window.__bgTime : v.currentTime;
+    const n = T.frames.length, fpos = t * T.fps;
+    const i = Math.floor(fpos) % n, j = (i + 1) % n, k = fpos - Math.floor(fpos);
+    const a = T.frames[i], b = T.frames[j];
+    const m = (q) => a[q] + (b[q] - a[q]) * k;
+    const dy = (CFG.trackOffsetY || 0) * H;   // yazıyı tabliyeye oturtmak için ince ayar
+    return [m(0) * W, m(1) * H + dy, m(2) * W, m(3) * H + dy];
+  }
+  return [L.pathStart.x * W, L.pathStart.y * H, L.pathEnd.x * W, L.pathEnd.y * H];
+}
+
+function hexA(hex, a) {
+  const n = parseInt(hex.slice(1), 16);
+  return `rgba(${n >> 16 & 255},${n >> 8 & 255},${n & 255},${Math.max(0, a)})`;
+}
+
+// ===================== KONFETİ =====================
+const parts = [];
+const COLORS = ['#ff3b5c', '#ffd23f', '#3bceac', '#4d8bff', '#b45cff', '#ff8a3d', '#ffffff'];
+
+function spawn(x, y, vx, vy) {
+  parts.push({
+    x, y, vx, vy,
+    w: 6 + Math.random() * 8, h: 4 + Math.random() * 6,
+    rot: Math.random() * Math.PI, vr: (Math.random() - 0.5) * 0.3,
+    tilt: Math.random() * Math.PI, vt: 0.05 + Math.random() * 0.1,
+    color: COLORS[(Math.random() * COLORS.length) | 0],
+    shape: Math.random() < 0.2 ? 'c' : 'r',
+    life: 0, max: 260 + Math.random() * 120
+  });
+}
+
+function burst(big, n) {
+  const s = H / 900;
+  if (big) {
+    for (let i = 0; i < n * 0.35; i++) {
+      spawn(0, H, (6 + Math.random() * 9) * s, -(14 + Math.random() * 12) * s);
+      spawn(W, H, -(6 + Math.random() * 9) * s, -(14 + Math.random() * 12) * s);
+    }
+  }
+  const rain = big ? n * 0.3 : n;
+  for (let i = 0; i < rain; i++)
+    spawn(Math.random() * W, -20 - Math.random() * H * 0.4, (Math.random() - 0.5) * 3 * s, (2 + Math.random() * 3) * s);
+}
+
+function drawConfetti() {
+  const g = 0.25 * (H / 900);
+  for (let i = parts.length - 1; i >= 0; i--) {
+    const p = parts[i];
+    p.vy += g; p.vx *= 0.985; p.vy *= 0.985;
+    p.x += p.vx + Math.sin(p.tilt) * 0.8; p.y += p.vy;
+    p.rot += p.vr; p.tilt += p.vt; p.life++;
+    if (p.y > H + 40 || p.life > p.max) { parts.splice(i, 1); continue; }
+    ctx.save();
+    ctx.globalAlpha = p.life > p.max - 40 ? (p.max - p.life) / 40 : 1;
+    ctx.translate(p.x, p.y); ctx.rotate(p.rot); ctx.scale(1, Math.cos(p.tilt));
+    ctx.fillStyle = p.color;
+    if (p.shape === 'c') { ctx.beginPath(); ctx.arc(0, 0, p.h / 2, 0, Math.PI * 2); ctx.fill(); }
+    else ctx.fillRect(-p.w / 2, -p.h / 2, p.w, p.h);
+    ctx.restore();
+  }
+}
+
+// ===================== ÜCRETSİZ MOD =====================
+let freeUntil = 0; // ms (performance.now zamanı)
+function isFree() { return performance.now() < freeUntil; }
+function startFree(ms) { freeUntil = performance.now() + ms; }
+function stopFree() { freeUntil = 0; }
+
+function fmt(ms) {
+  let s = Math.ceil(ms / 1000);
+  const h = Math.floor(s / 3600); s -= h * 3600;
+  const m = Math.floor(s / 60); s -= m * 60;
+  const p = n => String(n).padStart(2, '0');
+  return h > 0 ? `${h}:${p(m)}:${p(s)}` : `${p(m)}:${p(s)}`;
+}
+
+const infoEl = document.getElementById('info');
+let lastInfo = '';
+function updateInfo(now) {
+  const left = freeUntil - now;
+  const txt = left > 0 ? CFG.freeText.replace('{kalan}', fmt(left)) : '';
+  if (txt !== lastInfo) {
+    lastInfo = txt;
+    infoEl.textContent = txt;
+    infoEl.style.display = txt ? 'block' : 'none';
+    const st = document.getElementById('freeState');
+    if (st) st.textContent = txt ? '● ' + fmt(left) : '';
+  }
+}
+
+// Kademe seçimi (ücretsiz modda her hediye isim yazdırır)
+function resolveDonation(name, coins) {
+  const tiers = [...CFG.tiers].sort((a, b) => a.minCoins - b.minCoins);
+  let t = null;
+  for (const x of tiers) if (coins >= x.minCoins) t = x;
+  if (!t) return null;
+  let showName = !!t.showName, durationMs = t.durationMs, repeat = t.repeat;
+  if (!showName && isFree()) {
+    const first = tiers.find(x => x.showName);
+    if (first) { showName = true; durationMs = first.durationMs; repeat = first.repeat; }
+  }
+  return { type: showName ? 'name' : 'confetti', name, coins,
+           durationMs: durationMs || 8000, repeat: repeat || 1, confetti: t.confetti || 100 };
+}
+
+function play(ev) {
+  if (ev.type === 'name') nameQueue.push(ev);
+  else if (ev.type === 'confetti') burst(false, ev.confetti);
+}
+
+// ===================== DÖNGÜ =====================
+function loop(now) {
+  ctx.clearRect(0, 0, W, H);
+  if (useScene && scene) { ctx.drawImage(scene, 0, 0, W, H); drawWater(now / 1000, ripples); }
+  else if (imgRipples.length) drawWater(now / 1000, imgRipples);
+  drawLaser(now);
+  drawConfetti();
+  updateInfo(now);
+  requestAnimationFrame(loop);
+}
+
+// ===================== ARKA PLAN =====================
+function setBackground(src, isVideo) {
+  const img = document.getElementById('bgi'), vid = document.getElementById('bgv');
+  img.style.display = vid.style.display = 'none';
+  const el = isVideo ? vid : img;
+  const ok = () => {
+    el.style.display = 'block'; useScene = false;
+    const bl = CFG.bgLaser || CFG.imageLaser;
+    if (bl) Object.assign(CFG.laser, bl);
+    if (!isVideo) buildImageRipples(); else imgRipples = [];
+    bgTrackOn = isVideo && !!window.BG_TRACK && !/^blob:/.test(src);
+  };
+  el.onerror = () => {
+    el.style.display = 'none'; useScene = true; bgTrackOn = false;
+    if (SCENE_LASER) Object.assign(CFG.laser, SCENE_LASER);
+  };
+  if (isVideo) el.onloadeddata = ok; else el.onload = ok;
+  el.src = src;
+}
+
+// ===================== MÜZİK ÇALAR =====================
+// YouTube linkleri gizli YouTube oynatıcısıyla, diğer linkler (mp3 vb.) <audio> ile çalınır.
+const Music = {
+  audio: new Audio(), yt: null, ytReady: false, ytQueue: null, mode: null, vol: 60, report: () => {},
+  init(report) {
+    this.report = report;
+    this.audio.preload = 'auto';
+    this.audio.onended = () => this.report({ ev: 'ended' });
+    this.audio.onerror = () => { if (this.mode === 'audio' && this.audio.src) this.report({ ev: 'error', msg: 'dosya açılamadı' }); };
+  },
+  loadYT() {
+    if (window.YT || document.getElementById('ytapi')) return;
+    const sc = document.createElement('script'); sc.id = 'ytapi'; sc.src = 'https://www.youtube.com/iframe_api';
+    document.head.appendChild(sc);
+    window.onYouTubeIframeAPIReady = () => {
+      this.yt = new YT.Player('ytplayer', {
+        width: 240, height: 240, playerVars: { autoplay: 1, controls: 0, playsinline: 1 },
+        events: {
+          onReady: () => { this.ytReady = true; if (this.ytQueue) { const q = this.ytQueue; this.ytQueue = null; this.playYT(q); } },
+          onStateChange: (e) => { if (e.data === 0) this.report({ ev: 'ended' }); },
+          onError: (e) => this.report({ ev: 'error', msg: ({ 2: 'geçersiz video', 5: 'oynatılamadı', 100: 'video yok', 101: 'gömme kapalı', 150: 'gömme kapalı' })[e.data] || ('kod ' + e.data) })
+        }
+      });
+    };
+  },
+  playYT(id) {
+    if (!this.ytReady) { this.ytQueue = id; this.loadYT(); return; }
+    this.yt.setVolume(this.vol); this.yt.loadVideoById(id);
+    clearTimeout(this.chk);
+    this.chk = setTimeout(() => {   // otomatik oynatma engellendiyse bildir
+      if (this.mode === 'youtube' && this.yt.getPlayerState && [-1, 5].includes(this.yt.getPlayerState())) this.blocked();
+    }, 4000);
+  },
+  blocked() {
+    this.report({ ev: 'blocked' });
+    document.getElementById('status').textContent = 'Ses için sayfaya bir kez tıkla';
+    addEventListener('click', () => { document.getElementById('status').textContent = ''; this.resume(); }, { once: true });
+  },
+  load(item, volume) {
+    if (volume != null) this.vol = volume;
+    this.stop();
+    this.mode = item.type;
+    if (item.type === 'youtube') this.playYT(item.videoId);
+    else {
+      this.audio.src = item.url; this.audio.volume = this.vol / 100;
+      this.audio.play().catch(e => { if (e.name === 'NotAllowedError') this.blocked(); });
+    }
+  },
+  pause() { if (this.mode === 'youtube') this.yt && this.yt.pauseVideo && this.yt.pauseVideo(); else this.audio.pause(); },
+  resume() {
+    if (this.mode === 'youtube') this.yt && this.yt.playVideo && this.yt.playVideo();
+    else if (this.mode === 'audio') this.audio.play().catch(() => {});
+  },
+  stop() {
+    clearTimeout(this.chk);
+    if (this.yt && this.yt.stopVideo) this.yt.stopVideo();
+    this.ytQueue = null;
+    this.audio.pause(); this.audio.removeAttribute('src'); this.audio.load();
+    this.mode = null;
+  },
+  setVolume(v) { this.vol = v; this.audio.volume = v / 100; if (this.yt && this.yt.setVolume) this.yt.setVolume(v); }
+};
+
+// ===================== BAŞLAT =====================
+function applyAspect() {
+  const [a, b] = String(CFG.aspect || '16:9').split(':').map(Number);
+  const ar = (a && b) ? a / b : 16 / 9;
+  document.documentElement.style.setProperty('--ar', ar);
+  document.documentElement.classList.toggle('wide', ar > 1);
+  resize();
+}
+
+async function boot() {
+  applyAspect();
+  let serverMode = false;
+  if (location.protocol.startsWith('http')) {
+    try {
+      const r = await fetch('/config');
+      if (r.ok) { const c = await r.json(); CFG = { ...CFG, ...c, laser: { ...CFG.laser, ...(c.laser || {}) } }; serverMode = true; }
+    } catch (e) {}
+  }
+  applyAspect();
+  SCENE_LASER = { pathStart: CFG.laser.pathStart, pathEnd: CFG.laser.pathEnd, source: CFG.laser.source };
+  if (CFG.background) setBackground(CFG.background, /\.(mp4|webm|mov)$/i.test(CFG.background));
+
+  if (serverMode) {
+    connectWS();
+  } else {
+    setupTestPanel();
+  }
+  requestAnimationFrame(loop);
+}
+
+// Sunucu modu: hediyeler ve ücretsiz mod sunucudan gelir
+function connectWS() {
+  const ws = new WebSocket(`ws://${location.host}/?role=overlay`);
+  const st = document.getElementById('status');
+  Music.init((ev) => { if (ws.readyState === 1) ws.send(JSON.stringify(ev)); });
+  ws.onopen = () => st.textContent = '';
+  ws.onmessage = (e) => {
+    const m = JSON.parse(e.data);
+    if (m.type === 'free') { if (m.remainingMs > 0) startFree(m.remainingMs); else stopFree(); }
+    else if (m.type === 'music') {
+      if (new URLSearchParams(location.search).has('sessiz')) return; // önizleme sekmesi: müzik çalma
+      if (m.action === 'load') Music.load(m.item, m.volume);
+      else if (m.action === 'pause') Music.pause();
+      else if (m.action === 'resume') Music.resume();
+      else if (m.action === 'stop') Music.stop();
+      else if (m.action === 'volume') Music.setVolume(m.volume);
+    }
+    else play(m);
+  };
+  ws.onclose = () => { st.textContent = 'sunucu bağlantısı yok'; setTimeout(connectWS, 2000); };
+}
+
+// Test modu: dosya çift tıklanınca kontrol paneli açılır
+function setupTestPanel() {
+  const panel = document.getElementById('panel');
+  panel.classList.add('show');
+  const $ = id => document.getElementById(id);
+  const log = $('log');
+  const donate = (coins) => {
+    const name = $('name').value || 'Test';
+    const ev = resolveDonation(name, coins);
+    if (!ev) { log.textContent = coins + ' coin: kademe yok'; return; }
+    play(ev);
+    log.textContent = `${name} - ${coins} coin → ` +
+      (ev.type === 'name' ? `ad, ${ev.durationMs / 1000} sn x${ev.repeat}` : 'sadece konfeti') +
+      (isFree() ? ' (ücretsiz mod)' : '') + `, konfeti ${ev.confetti}`;
+  };
+  $('send').onclick = () => donate(Number($('coins').value) || 1);
+  document.querySelectorAll('[data-c]').forEach(b => b.onclick = () => donate(Number(b.dataset.c)));
+  $('freeStart').onclick = () => startFree(Math.max(1, Number($('freeMin').value) || 60) * 60000);
+  $('freeStop').onclick = stopFree;
+  // müzik testi: bilgisayardan ses dosyaları
+  let tracks = [], ti = -1, paused = false;
+  const playT = (i) => {
+    if (!tracks.length) return;
+    ti = (i + tracks.length) % tracks.length; paused = false;
+    Music.load({ type: 'audio', url: tracks[ti].url }, Number($('mVol').value));
+    $('mNow').textContent = `▶ ${ti + 1}/${tracks.length} ${tracks[ti].name}`;
+  };
+  Music.init((ev) => { if (ev.ev === 'ended' || ev.ev === 'error') playT(ti + 1); });
+  $('mfiles').onchange = (e) => {
+    tracks = [...e.target.files].map(f => ({ name: f.name, url: URL.createObjectURL(f) }));
+    playT(0);
+  };
+  $('mPlay').onclick = () => {
+    if (ti < 0) return playT(0);
+    paused = !paused; paused ? Music.pause() : Music.resume();
+    $('mNow').textContent = (paused ? '⏸ ' : '▶ ') + `${ti + 1}/${tracks.length} ${tracks[ti].name}`;
+  };
+  $('mNext').onclick = () => playT(ti + 1);
+  $('mVol').oninput = (e) => Music.setVolume(Number(e.target.value));
+  $('bgfile').onchange = (e) => {
+    const f = e.target.files[0]; if (!f) return;
+    setBackground(URL.createObjectURL(f), f.type.startsWith('video'));
+  };
+  addEventListener('keydown', e => { if (e.key.toLowerCase() === 'h' && e.target.tagName !== 'INPUT') panel.classList.toggle('hide'); });
+}
+
+boot();
+</script>
+</body>
+</html>

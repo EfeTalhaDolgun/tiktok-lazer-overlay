@@ -1,0 +1,21 @@
+{
+  "name": "tiktok-lazer-overlay",
+  "version": "1.0.0",
+  "description": "TikTok LIVE hediye -> lazer isim + konfeti overlay",
+  "main": "server.js",
+  "type": "commonjs",
+  "scripts": {
+    "start": "node server.js",
+    "test": "node --test"
+  },
+  "dependencies": {
+    "express": "^4.21.2",
+    "tiktok-live-connector": "^2.5.0",
+    "ws": "^8.18.0"
+  },
+  "license": "MIT",
+  "private": true,
+  "engines": {
+    "node": ">=20"
+  }
+}
