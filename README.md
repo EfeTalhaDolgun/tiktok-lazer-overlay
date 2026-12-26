@@ -16,7 +16,7 @@
 
 <p align="center"><a href="#kurulum">Kurulum</a> · <a href="#yayına-ekleme">Yayına ekleme</a> · <a href="#kontrol-paneli-yayın-sırasında">Kontrol paneli</a> · <a href="#ayarlar-configjson">Ayarlar</a></p>
 
-<p align="center"><img src="docs/overlay.png" alt="Overlay: köprünün üzerinde lazerle yazılmış isim" width="900"></p>
+<p align="center"><img src="docs/demo.gif" alt="Overlay: köprünün üzerinde lazerle yazılmış isim" width="900"></p>
 
 > **English:** A Node.js overlay for TikTok LIVE. Gifts arrive over WebSocket and the sender's name is drawn as a laser animation with confetti on an HTML canvas. Includes a control panel with a music queue and a timed free mode.
 
@@ -39,6 +39,22 @@ flowchart LR
 ```
 
 TikTok bağlantısı için resmî olmayan [`tiktok-live-connector`](https://github.com/zerodytrash/TikTok-Live-Connector) kütüphanesi kullanılır.
+
+## Çözülen problemler
+
+**Her hediyeyi bir kez saymak.** TikTok, seri hediyelerde her artış için ayrı olay gönderir. Sunucu seri bitene kadar bekler, sonra toplam adedi coin değeriyle çarpar; böylece 10'luk bir seri ekranda 10 ayrı isim değil, tek bir büyük hediye olur.
+
+**İsimlerin üst üste binmemesi.** Arka arkaya gelen hediyeler sıraya alınır; bir animasyon bitmeden diğeri başlamaz.
+
+**Akıcı lazer efekti.** Parlama ve tarama çizgileri her karede yeniden hesaplanmaz. İsim bir kez ayrı bir canvas'a çizilir, animasyon boyunca bu hazır görsel kaydırılır; ışınlar ise titreme hissi için her karede yeniden çizilir.
+
+**Türkçe harfler.** İsimler `tr-TR` kuralıyla büyütülür, "i" harfi "I" değil "İ" olur.
+
+**Hareketli arka plan.** Kendi videonu kullanırken istersen kare kare köprü konumu verebilirsin (`public/bg-track.js`); yazı kareler arasında ara değer hesaplayarak köprüye yapışık kalır.
+
+**Yayın sırasında kopma.** TikTok bağlantısı düşerse 15 saniyede bir yeniden denenir. Çalmayan müzik linki atlanıp sıradakine geçilir.
+
+**Anahtarın sızmaması.** API anahtarı ve kullanıcı adı ayrı, git'e girmeyen bir dosyada durur ve tarayıcıya gönderilen ayarlardan çıkarılır. Bunu kontrol eden testler var.
 
 ## Kurulum
 1. Node.js 20+ kur.
